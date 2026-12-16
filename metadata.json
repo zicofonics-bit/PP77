@@ -1,0 +1,6 @@
+{
+  "name": "TASCAM 144/244 Portastudio",
+  "description": "C.A.S.E. v1.0 (Classic Analog Studio Emulator) — Emulador interactivo de portaestudios analógicos de 4 pistas en casete (CATE 144 y CATSAM 244).",
+  "requestFramePermissions": ["microphone", "display-capture"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

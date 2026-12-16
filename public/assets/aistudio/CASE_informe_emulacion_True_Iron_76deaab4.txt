@@ -1,0 +1,167 @@
+C.A.S.E. — INFORME TÉCNICO DE RECREACIÓN
+Procesador de saturación de transformadores de línea inspirado en Kazrog True Iron
+11 de diciembre de 2026
+Documento de investigación y especificación preliminar · v1.0
+
+PROPÓSITO
+Especificación de investigación para recrear de forma independiente en C.A.S.E. el comportamiento funcional de Kazrog True Iron. No es una copia de código ni una afirmación de equivalencia exacta.
+
+1. OBJETIVO Y ALCANCE
+=====================
+Definir una implementación original, integrada en C.A.S.E., de un procesador de saturación y coloración de transformadores de línea inspirado funcionalmente en Kazrog True Iron. El objetivo no es copiar código, datos privados ni afirmar una réplica exacta del plugin comercial, sino recrear sus capacidades audibles y su filosofía de uso mediante modelos físicos y DSP verificables.
+
+True Iron no es un simulador de cinta, preamplificador completo, ecualizador ni compresor. Su núcleo es el modelado de transformadores de línea individuales: respuesta en frecuencia, comportamiento magnético no lineal, generación armónica, margen dinámico y cambios de carácter al aumentar el nivel. Debe mantenerse como procesador independiente del módulo de cinta de bobina abierta y de los PRE/EQ específicos de CATE/CATSAM.
+
+2. QUÉ ES TRUE IRON: FUNCIONES DOCUMENTADAS
+===========================================
+La guía de usuario consultada corresponde a True Iron v1.4.3, fechada el 23 de agosto de 2024. Kazrog describe el producto como una emulación de un único componente/circuito de transformador de línea, orientada a aportar armónicos sutiles con gran margen antes de una distorsión evidente. La página oficial confirma seis modelos, control Strength, Crush, mezcla wet/dry y sobremuestreo de hasta 32x.
+
+Controles principales identificados en la guía: Crush (ganancia compensada aplicada al circuito, con opción x2), Unity/Boost (cambio de condición de entrada; Boost añade +3 dB), Strength (tendencia a la no linealidad; 5.0 representa la respuesta armónica de referencia del modelo), Morph (altera el perfil armónico hacia mayor presencia de pares), Voicing (selección del transformador), DNA (respuesta en frecuencia avanzada basada en pares físicos concretos), Mix (mezcla procesado/seco) y Out Gain (nivel posterior). Incluye bypass interno, presets y comparación A/B.
+
+La guía también documenta sobremuestreo online y offline, filtro DC opcional y sobremuestreo de fase lineal opcional. El manual muestra configuraciones predeterminadas de 2x online y 16x offline en su captura, pero no deben tratarse como valores universales obligatorios. La web actual anuncia hasta 32x en tiempo real y offline.
+
+3. LOS SEIS MODELOS A RECREAR
+=============================
+La nomenclatura de los seis voicings debe mantenerse reconocible en la documentación interna, pero la interfaz de C.A.S.E. puede usar nombres descriptivos propios si se decide evitar confusión comercial. Los nombres de fabricantes y modelos se usan aquí únicamente para identificar las referencias históricas.
+
+108X — basado en UTC HA-108X. La guía lo describe como cálido, grueso y armónicamente rico. El catálogo UTC histórico consultado lista el HA-108X como transformador de mezcla/línea con respuesta nominal de 20 Hz a 50 kHz y nivel máximo +18 dBm en las condiciones indicadas por ese catálogo. Es una referencia útil, no una curva exacta de la unidad física modelada por Kazrog.
+
+4001B — basado en Malotki E4-M 4001B. La guía destaca alta fidelidad, respuesta amplia y comportamiento dinámico. Se cita una familia de transformadores europeos usada en equipos de Neumann, Telefunken, Siemens y otros. No se encontró una ficha primaria pública inequívoca con curva, impedancias y parámetros magnéticos completos de la unidad exacta; mantener los datos electroacústicos detallados como PENDING.
+
+V178 — basado en Haufe V178. La guía caracteriza un empuje de medios bajos y altos, sonido lleno y una respuesta armónica rica. La reseña de Tape Op informa que, al ser forzado, el modelo muestra un incremento notable de armónicos impares de bajo orden. Tratarlo como hipótesis de voicing para calibrar, no como ley física universal de todos los V178.
+
+111C — basado en Western Electric 111C. Se describe con gran margen dinámico, transparencia relativa y capacidad de mantener densidad al ser empujado. La guía de Kazrog lo recomienda como candidato para bus/master. La documentación pública hallada no permite reconstruir la unidad exacta de Powers ni sus curvas de saturación; parámetros internos PENDING.
+
+1166 — basado en Marinair LO1166/A, asociado históricamente a los preamplificadores Neve 1073/1272. La documentación oficial de AMS Neve explica que el LO1166 de salida del 1073 fue diseñado por Rupert Neve y que conserva especificaciones históricas. Una réplica comercial consultada ofrece 1:1.67, 215:600 ohm, inductancia primaria 180 mH y núcleo EI57 con entrehierro; esos datos pertenecen a esa réplica y NO deben atribuirse automáticamente al transformador original ni a la unidad de True Iron.
+
+O-12 — basado en UTC O-12, transformador de entrada asociado a los UREI 1176 Revision A a F. Kazrog lo caracteriza como pequeño, agresivo y con carácter marcado. Tape Op describe predominio de armónicos pares y aparición destacada del tercer armónico al aumentar la saturación. Es una referencia perceptual para calibración, no una especificación cuantitativa universal.
+
+4. PRINCIPIOS FÍSICOS QUE DEBE REPRESENTAR EL DSP
+=================================================
+Un transformador de audio real no es simplemente una curva EQ seguida de un waveshaper. El resultado depende de inductancia magnetizante, inductancia de fuga, capacitancias distribuidas, resistencia de devanados, relación de espiras, carga, material y geometría del núcleo, nivel, frecuencia, forma de onda e historial magnético. La permeabilidad varía con el flujo; al aproximarse el núcleo a saturación, la distorsión armónica aumenta y el comportamiento puede depender fuertemente de la frecuencia, especialmente en graves.
+
+La histéresis implica memoria magnética: el estado actual depende de la trayectoria previa de excitación. Una curva estática simétrica puede ser un primer prototipo, pero no debe presentarse como modelo físico completo. El modelo Jiles–Atherton es una opción de referencia para describir magnetización anhistérica, componente irreversible, histéresis y saturación. Holters y Zölzer (DAFx 2016) desarrollan un modelo de circuitos con inductores/transformadores basado en Jiles–Atherton. La documentación de Ansys distingue niveles lineales, saturación sin histéresis y modelos Jiles–Atherton con pérdidas por corrientes parásitas.
+
+No es obligatorio implementar un solver electromagnético completo en tiempo real. Se recomienda una arquitectura híbrida: respuesta lineal dependiente del modelo + no linealidad dinámica de bajo coste + estado de memoria estable + interpolación/oversampling. La implementación deberá ser estable para señales de audio arbitrarias, sin explosiones numéricas ni dependencia de un bloque fijo.
+
+5. ARQUITECTURA DSP PROPUESTA
+=============================
+Cadena funcional recomendada: (1) input trim/Crush y condición Unity/Boost; (2) red lineal de entrada específica del modelo; (3) núcleo magnético no lineal con memoria; (4) pérdidas/efectos dinámicos del núcleo y devanados; (5) red lineal de salida/carga específica del modelo; (6) filtro DC opcional; (7) compensación de nivel y Out Gain; (8) mezcla wet/dry. El orden exacto de las redes deberá justificarse en el diseño, pero la ruta seca debe permanecer verdaderamente seca y alineada temporalmente.
+
+Capa lineal por modelo: usar filtros estables (biquads, filtros de estado o convolución corta si se justifica) para representar banda pasante, resonancias, fase, pérdidas de baja frecuencia y respuesta de alta frecuencia. No aplicar un preset genérico de EQ a los seis modelos. Cada voicing debe tener un conjunto de parámetros independiente, con respuesta compleja (magnitud y fase) medible.
+
+Capa no lineal: comenzar con un modelo de saturación suave con asimetría controlada y dependencia de frecuencia/nivel. Para la versión avanzada, implementar una variable de estado magnético que siga el flujo integrado/estimado y una aproximación de histéresis (Jiles–Atherton reducido o modelo de lazo menor estable). La curva debe aumentar armónicos progresivamente sin foldback ni aliasing audible. No asumir que todos los modelos producen el mismo orden armónico ni el mismo umbral.
+
+La saturación de núcleo debe ser sensible a la frecuencia: en transformadores reales, el flujo para una tensión dada aumenta al bajar la frecuencia; por eso una señal grave de alto nivel puede saturar antes que una señal media. Esta interacción debe surgir del modelo o de una aproximación físicamente motivada, no de un compresor multibanda arbitrario.
+
+Añadir de forma opcional y calibrable pérdidas por corrientes parásitas, pérdidas de núcleo, histéresis menor, inductancia de fuga y capacitancia entre devanados. No introducir ruido, hum, crosstalk, wow/flutter ni distorsiones de cinta por defecto: no son el objetivo de True Iron y no deben convertirse en adornos analógicos genéricos.
+
+6. MAPEO DE CONTROLES
+=====================
+Crush: control de excitación/drive con compensación automática de ganancia para facilitar comparaciones a volumen equivalente. El control x2 amplía el rango efectivo, no duplica simplemente el valor visual. La guía histórica de True Iron menciona hasta +48 dB auto-compensados en material de producto de terceros; el rango exacto debe definirse mediante escucha y estabilidad, no copiarse como dato confirmado del manual actual.
+
+Unity/Boost: dos condiciones de entrada. Unity es el modo nominal; Boost aplica +3 dB según el manual. La guía lo describe como cambio de impedancia virtual, por lo que no debe implementarse únicamente como un aumento de volumen si la arquitectura permite representar una condición de carga distinta. Si no existe información suficiente para simular la impedancia, documentar que la primera versión reproduce el offset de nivel y deja la interacción de carga como aproximación.
+
+Strength: controla cuánto se manifiesta la no linealidad del modelo y/o el margen antes de saturar. El punto 5.0 debe ser la referencia nominal. Valores menores amplían el margen limpio; valores mayores incrementan la no linealidad. No debe convertirse en un simple mix entre limpio y distorsionado.
+
+Morph: modifica el perfil de armónicos, con inclinación progresiva hacia mayor contenido par. Debe actuar sobre la función no lineal o su asimetría, no agregar un segundo waveshaper fijo. El comportamiento se debe medir mediante THD, H2/H3 y espectro frente a nivel.
+
+Voicing: seis perfiles independientes. El cambio de modelo debe actualizar respuesta lineal, parámetros del núcleo, carga, memoria/estado y calibración. Evitar que el selector cambie únicamente una EQ.
+
+DNA: modo de modelado de respuesta en frecuencia avanzada. El manual lo describe como una respuesta basada en pares estéreo concretos de transformadores de Devin Powers y con mayor consumo CPU. Para C.A.S.E., implementarlo como modo de mayor resolución/modelo por canal o respuesta individual L/R sólo si hay datos o mediciones que lo justifiquen. Si no existen mediciones individuales, no fingir una diferencia L/R: dejar DNA como futura función PENDING o definirlo como modo de mayor fidelidad numérica, claramente documentado.
+
+Mix: mezcla paralela 0–100 %. Alinear latencia entre señal seca y procesada; usar crossfade/mezcla lineal con compensación de ganancia perceptual opcional sólo si se expone como decisión separada.
+
+Out Gain: trim posterior independiente. No usarlo para esconder saturación o compensar cambios de nivel sin mostrarlo.
+
+Oversampling: configurable en tiempo real y offline, con opciones razonables (1x, 2x, 4x, 8x, 16x y hasta 32x si rendimiento lo permite). El filtrado de interpolación/decimación debe tener rechazo suficiente y latencia conocida. Reportar PDC y mantener alineación wet/dry. El modo offline puede usar más calidad, pero debe producir resultados coherentes con el modo realtime.
+
+DC Filter: opcional. La guía advierte que reduce componente DC a costa de contenido subsónico. Implementar un filtro DC estable y transparente, con estado correctamente inicializado; no aplicar un high-pass audible por defecto.
+
+7. IDENTIDAD SONORA: HIPÓTESIS DE PARTIDA
+=========================================
+Estas descripciones sirven para iniciar perfiles y pruebas, no para fijar curvas inventadas. 108X: densidad/espesor y armónicos cálidos; 4001B: amplio ancho de banda y comportamiento limpio/dinámico; V178: cuerpo y presencia en medios, con saturación que puede resaltar impares bajos; 111C: gran headroom y densidad equilibrada al exigirlo; 1166: énfasis de medios y sensación de densidad; O-12: carácter más agresivo y armónicos pares destacados, con H3 perceptible al forzar.
+
+Cada perfil debe tener tres zonas de funcionamiento: (A) nivel bajo: respuesta mayormente lineal, con color armónico sutil; (B) nivel nominal/alto: armónicos progresivos y respuesta dependiente de frecuencia; (C) sobreexcitación: saturación evidente, pero controlada, sin clipping digital abrupto ni aliasing. Los límites de cada zona deben medirse, no asignarse por intuición.
+
+8. INTEGRACIÓN EN C.A.S.E.
+==========================
+El procesador debe añadirse al motor universal de efectos compartido. No debe pertenecer al PRE o EQ específico de CATE 144/CATSAM 244 ni cambiar la máquina activa. Debe poder insertarse en cualquier canal disponible y en Master, con cadenas independientes por canal, reordenamiento, bypass, guardado de estado y render offline. La arquitectura de C.A.S.E. ya establece que el acceso al motor universal no depende del número de pistas ni del modelo activo.
+
+Mantener el estándar de audio del proyecto: almacenamiento/grabación principal PCM sin compresión 48 kHz/24-bit y procesamiento interno Float32. No cambiar el formato de sesión, la persistencia global ni la arquitectura de los modelos para introducir este procesador. El efecto debe aceptar la tasa de muestreo que le entregue el host, operar internamente con oversampling cuando corresponda y volver a la tasa de sesión con filtros adecuados.
+
+Realtime y offline deben usar el mismo núcleo DSP y los mismos parámetros; sólo puede cambiar la calidad de sobremuestreo si está expresamente configurada. Debe existir latencia reportable, compensación PDC, reset de estado determinista y manejo correcto de buffers variables. Evitar asignaciones de memoria, locks y operaciones costosas en el callback de audio.
+
+9. PLAN DE IMPLEMENTACIÓN POR ETAPAS
+====================================
+Etapa 0 — Auditoría read-only: inspeccionar motor universal, interfaces de procesadores, serialización, automatización, PDC, render offline, tests y convenciones de UI. No modificar nada durante esta etapa. Identificar los puntos exactos de extensión.
+
+Etapa 1 — Especificación de datos: definir descriptor del efecto, parámetros, rangos, unidades, defaults, estado por instancia y presets. Clasificar cada dato físico como VERIFIED, APPROXIMATION, PENDING o NOT_APPLICABLE. No inventar valores de inductancia, resistencia, impedancia o saturación para los transformadores sin fuente.
+
+Etapa 2 — Núcleo de referencia: implementar ruta lineal + saturación suave estable + Crush/Strength/Morph/Mix/Out. Un solo modelo prototipo, con pruebas sintéticas y medición de espectro. No implementar seis perfiles hasta validar la arquitectura.
+
+Etapa 3 — Seis voicings: crear perfiles independientes, comenzando con parámetros de los que haya referencias fiables. Los datos no disponibles quedan en PENDING y se ajustan por escucha comparativa sólo si se dispone de hardware, muestras o referencias verificables.
+
+Etapa 4 — Histéresis avanzada y DNA: incorporar estado magnético y modelo de histéresis reducido; comparar estabilidad y CPU con el modelo simplificado. DNA se activa sólo cuando exista una diferencia medible y documentada.
+
+Etapa 5 — Calidad y rendimiento: oversampling, filtros anti-alias, filtro DC opcional, PDC, realtime/offline, canales estéreo y buffers variables.
+
+Etapa 6 — Integración: motor universal, inserciones, cadenas, bypass, persistencia, presets, automatización si el motor la soporta y render offline. No modificar efectos existentes ni PRE/EQ específicos.
+
+Etapa 7 — Validación auditiva y técnica: comparar respuesta, armónicos, nivel, dinámica y comportamiento a distintas frecuencias; corregir diferencias. Entregar informe de pruebas, limitaciones y clasificación de evidencia.
+
+10. MATRIZ DE PRUEBAS Y ACEPTACIÓN
+==================================
+Pruebas de nivel: seno 1 kHz en escalones de entrada, medir THD+N, H2, H3, H4, nivel RMS, pico y transferencia de ganancia para cada modelo y Strength. Repetir en 40, 80, 100, 250, 500 Hz, 2, 5, 10 y 15 kHz para detectar saturación dependiente de frecuencia.
+
+Pruebas de respuesta lineal: sweep/log sweep a nivel bajo para cada voicing; medir magnitud y fase, resonancias, ancho de banda y coherencia L/R. Verificar que el modo de baja excitación no coloree de manera descontrolada.
+
+Pruebas dinámicas: ráfagas, transitorios, tonos graves de alta amplitud, multitonales y material musical. Verificar memoria/recuperación del núcleo, ausencia de pumping artificial, clicks al cambiar parámetros y estabilidad ante DC/subsónicos.
+
+Pruebas DSP: 44.1, 48, 88.2, 96 y 192 kHz; buffers 64, 128, 256, 384 y 512; oversampling de cada nivel soportado; realtime y offline; mono y estéreo; señales a fondo de escala y silencio. Medir aliasing residual, latencia, CPU y determinismo.
+
+Pruebas de integración: insertar en canales y Master; moverlo dentro de cadenas; duplicar instancias; guardar/cargar sesiones; cambiar presets; bypass; render offline; confirmar que no modifica estado de cinta, PRE/EQ, modelos CATE/CATSAM ni otros procesadores.
+
+Criterios mínimos de aceptación: (1) no clipping/foldback no intencional; (2) no inestabilidad ni NaN/Inf; (3) latencia correcta y wet/dry alineado; (4) estado persistente completo; (5) perfiles diferenciados y medibles; (6) ausencia de cambios colaterales en el proyecto; (7) pruebas reportadas con resultados reales, no sólo afirmaciones de compilación.
+
+11. DATOS, EVIDENCIA Y LÍMITES
+==============================
+VERIFIED — seis referencias de transformador, controles funcionales, opción DNA, oversampling hasta 32x, Crush, Strength, Morph, Unity/Boost, Mix, Out y DC Filter están descritos en la guía de usuario de True Iron v1.4.3 y en la página oficial de Kazrog.
+
+VERIFIED — el manual identifica las asociaciones históricas generales: UTC HA-108X, Malotki E4-M 4001B, Haufe V178, Western Electric 111C, Marinair LO1166/A y UTC O-12. La guía de Kazrog y la reseña de Tape Op dan descripciones cualitativas del carácter.
+
+APPROXIMATION — las descripciones de color son observaciones del fabricante y de una reseña, no parámetros universales del hardware. Una implementación que use perfiles armónicos aproximados debe declararlo.
+
+PENDING — parámetros completos del núcleo, curvas de respuesta y fase, impedancias exactas, inductancias, resistencias, histéresis, saturación, pérdidas, diferencias de pares L/R y datos de las unidades concretas usadas por Devin Powers. No se deben deducir desde equipos completos que contengan esos transformadores.
+
+PENDING — equivalencia sonora frente al plugin. Sin acceso a True Iron y a transformadores de referencia medidos bajo condiciones controladas, sólo se puede validar coherencia física, calidad DSP y carácter aproximado.
+
+12. FUENTES Y BIBLIOGRAFÍA
+==========================
+Kazrog, True Iron User Guide, v1.4.3, 23 Aug 2024. https://www.barryrudolph.com/recall/manuals/kazrog_true_iron.pdf
+
+Kazrog, True Iron — página oficial del producto. https://kazrog.com/products/true-iron/
+
+Andy Hong, “Kazrog: True Iron Plug-In”, Tape Op Magazine. https://tapeop.com/reviews/gear/136/true-iron-plug-in
+
+UTC, Transformer Catalog 1962–63 (copia digital; tabla HA-108X). https://www.junkbox.com/electronics/utc_transformer_catalog_1963.pdf
+
+AMS Neve, “About Marinair Transformers”. https://www.ams-neve.com/about-marinair/
+
+Kraftwerk, 1166/A API 500 Series (datos de una réplica moderna; no atribuir al original). https://www.kraft-werk.tech/catalog-page/1166a-api-500-series
+
+Martin Holters y Udo Zölzer, “Circuit Simulation with Inductors and Transformers Based on the Jiles-Atherton Model of Magnetization”, DAFx 2016. https://dafx16.vut.cz/dafxpapers/08-DAFx-16_paper_10-PN.pdf
+
+Ansys, Jiles-Atherton Model documentation. https://ansyshelp.ansys.com/public/Views/Secured/Electronics/v242/en/Subsystems/TwinBuilder/Subsystems/Basic%20Elements/Content/JACore.htm
+
+Bill Whitlock, “Audio Transformers”, Handbook for Sound Engineers (capítulo PDF). https://www.foxaudioresearch.ca/Audio%20Transformers%20Chapter.pdf
+
+IEEE Access, “A Low-Cost Analog Circuit Implementation of the Jiles-Atherton Hysteresis Model”, 2025. https://ieeexplore.ieee.org/abstract/document/11224892/
+
+13. INSTRUCCIÓN CENTRAL PARA AI STUDIO
+======================================
+Implementá en el repositorio existente de C.A.S.E. un procesador universal de saturación de transformadores de línea inspirado en las funciones de Kazrog True Iron, siguiendo este informe. Antes de editar, auditá la arquitectura y entregá un mapa de integración. Después implementá por etapas, preservando las decisiones arquitectónicas vigentes. No modifiques CATE 144, CATSAM 244, MagneticTapeStage, PRE/EQ específicos, formato PCM 48 kHz/24-bit ni el motor universal fuera de los cambios estrictamente necesarios para registrar el nuevo procesador.
+
+No inventes especificaciones físicas. Cada parámetro debe estar clasificado y respaldado. Separá con claridad parámetros verificados, aproximaciones y pendientes. Implementá primero un núcleo estable y medible; agregá seis voicings independientes; incorporá histéresis avanzada sólo si puede probarse estable y útil. No simules DNA con diferencias estéreo aleatorias ni Morph con un simple EQ. No agregues ruido, crosstalk o efectos de cinta que no pertenecen al objetivo.
+
+Al terminar, informá archivos modificados, arquitectura final, parámetros/rangos, fuentes consultadas, pruebas ejecutadas con resultados y limitaciones pendientes. No declares una prueba como aprobada si sólo compiló. No cambies ni reabras fases anteriores de C.A.S.E. sin una dependencia técnica demostrable.
